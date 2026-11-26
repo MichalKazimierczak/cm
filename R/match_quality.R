@@ -44,12 +44,12 @@
 #' organisations; organisations are tested first, so "LEGAL PERSON" is an organisation
 #' @details Classes (\code{q_class}):
 #' \describe{
-#'   \item{A, confirmed}{no conflict and at least one agreeing piece of evidence besides the name}
-#'   \item{B, plausible}{no conflict, matched on the name alone, with a name that is not weak}
+#'   \item{A, details agree}{no conflict and at least one agreeing piece of evidence besides the name}
+#'   \item{B, strong name only}{no conflict, matched on the name alone, with a name that is not weak}
 #'   \item{C, uncertain}{no conflict, but the pair is not the best candidate of its entity, a close call, or matched
 #'   on the name alone with a weak name: shared by several entities on the other side, short, matched through a
 #'   'trading as' part, person against organisation, original names that differ, person-like, or not distinctive}
-#'   \item{D, conflicting}{at least one conflict: legal forms with nothing in common, different regions, or different
+#'   \item{D, details disagree}{at least one conflict: legal forms with nothing in common, different regions, or different
 #'   cities}
 #' }
 #' The entity type is taken from \code{type_a} and \code{type_b} where they say person or organisation; otherwise,

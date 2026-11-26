@@ -1,0 +1,291 @@
+---
+title: "Matching company names with CleanMatch: a workflow guide"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Matching company names with CleanMatch: a workflow guide}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+This guide shows how to use CleanMatch from start to finish: which functions to run, in which order, with which
+settings, and what to check along the way. It uses a small invented example that runs in a few seconds. The help
+page of each function (`?norma`, `?match_quality`, ...) gives the details of every argument.
+
+The examples match records of patent or trade mark applicants (the IP side) to companies in a business register
+(the reference side, for example Orbis). The same steps work for any two lists of company names.
+
+# The workflow at a glance
+
+| Step | Function | What it does | Keep the output? |
+|---|---|---|---|
+| 1 | `norma()` | standardises names, takes out legal forms, splits 'trading as' names | yes, both sides: the quality check needs it |
+| 2 | `detect_address()` | splits a free-text address into postal code, city and street | only if an address is one text field |
+| 3 | `nmatch()` | pairs records whose standardised names are identical | |
+| 4 | `harmonize_cities()` | gives cities their official name, so that Munich and München agree | |
+| 5 | `clean()` | compares names, legal forms, regions, cities and streets of each pair | |
+| 6 | `rankmatch()` | scores each pair and ranks the candidates of each entity | yes: the quality check reads all candidates |
+| 7 | `match_quality()` | labels each pair A to D by the evidence behind it | yes |
+| 8 | (your code) | keeps one match per entity, reviews a sample per label | |
+
+Steps 3 to 8 run one country at a time.
+
+# Before you start
+
+**Use a UTF-8 session.** R 4.2 and later use UTF-8 by default, also on Windows (check with
+`l10n_info()$"UTF-8"`). In other sessions, names with accents or in Greek or Cyrillic are read byte by byte and do
+not match.
+
+**Decide which side is A, and keep it for the whole run.** Every function after `nmatch()` speaks of side A and
+side B. We recommend A for the side whose entities each need one match (the IP side) and B for the reference.
+The defaults of `match_quality()` assume this. If your A side is the reference, see
+[If the reference is side A](#if-the-reference-is-side-a).
+
+**Use ISO 3166-1 country codes** (`DE`, `GR`, `GB`). Eurostat's `EL` and `UK` and lower case work too.
+
+**Keep a unique identifier on each side.** It survives every step and joins the results back to your data.
+
+**Write down the versions:** `packageVersion("CleanMatch")`, the dates and versions of your source data, and every
+setting you change from its default. Results change between package versions (see `NEWS.md`).
+
+# An example
+
+Two small invented datasets, both in Germany. The IP side has free-text addresses, a NUTS 3 region and a type
+field (`psn_sector`, as in PATSTAT); the reference side has structured addresses and a NUTS 3 region.
+
+```{r data}
+library(CleanMatch)
+
+ip <- data.frame(
+  ip_id      = 1:5,
+  ip_name    = c("Alpha Technik GmbH", "Jan de Vries", "Beta AG", "Nord Logistik KG", "Müller Kunststofftechnik GmbH"),
+  ip_address = c("Marienplatz 1, 80331 München", NA, "Unter den Linden 5, 10117 Berlin",
+                 "Am Hafen 3, 20457 Hamburg", "Industriestr. 7, 90402 Nürnberg"),
+  ip_nuts3   = c("DE212", NA, "DE300", "DE600", "DE254"),
+  psn_sector = c("COMPANY", "INDIVIDUAL", "COMPANY", "COMPANY", NA),
+  country    = "DE", stringsAsFactors = FALSE)
+
+ref <- data.frame(
+  ref_id      = c(11, 12, 13, 14, 15, 16),
+  ref_name    = c("ALPHA TECHNIK GMBH", "DE VRIES JAN", "BETA AG", "BETA AKTIENGESELLSCHAFT", "NORD LOGISTIK GMBH",
+                  "MUELLER KUNSTSTOFFTECHNIK GMBH"),
+  ref_zip     = c("80331", NA, "10117", "50667", "20457", "90402"),
+  ref_city    = c("Munich", NA, "Berlin", "Köln", "Hamburg", "Nuremberg"),
+  ref_street  = c("Marienplatz 1", NA, "Unter den Linden 5", "Domplatz 2", "Am Hafen 3", "Industriestrasse 7"),
+  ref_nuts3   = c("DE212", NA, "DE300", "DEA23", "DE600", "DE254"),
+  country     = "DE", stringsAsFactors = FALSE)
+```
+
+# Step 1: standardise the names
+
+```{r norma}
+ip_n  <- norma(ip,  "ip_name",  "country", "ip_id")
+ref_n <- norma(ref, "ref_name", "country", "ref_id")
+ip_n[, c("ip_id", "ip_name", "norm_name", "lf")]
+```
+
+`norma()` writes the standardised name to `norm_name` and the legal forms to `lf`. A name with a 'trading as'
+phrase (`trading as`, `h.o.d.n.`, `handelnd unter`, ...) appears once more for each part, so an entity can have
+several rows.
+
+**Save both outputs** (`saveRDS()`). The quality check uses them to count how many entities share a name and how
+common its words are. For the reference side, keep the whole table, not only the matched rows: otherwise every name
+looks rare.
+
+# Step 2: split free-text addresses
+
+Skip this step if your addresses already have separate postal code, city and street fields.
+
+```{r address}
+ip_n <- detect_address(ip_n, "ip_address", "ip", "DE")
+ip_n[, c("ip_id", "ip_zip", "ip_city", "ip_street")]
+```
+
+`detect_address()` works one country at a time. It finds the postal code with the country's pattern and the city
+with the GeoNames list in `cities`.
+
+# Step 3: pair records by name
+
+```{r nmatch}
+m <- nmatch(ip_n, ref_n, "norm_name", "norm_name")
+## nmatch() keeps both sides' columns; columns with the same name get .x (A) and .y (B)
+names(m) <- sub("\\.x$", "_a", sub("\\.y$", "_b", names(m)))
+m[, c("norm_name", "ip_id", "ref_id")]
+```
+
+Two records form a pair when their standardised names give the same key, which the result keeps in `norm_name`.
+By default (`sort = TRUE`, `unique = TRUE`) the words are sorted, repeated words dropped and the rest glued
+together, so `JAN DE VRIES` and `DE VRIES JAN` both give `DEJANVRIES`.
+Note the settings: the quality check must use the same ones.
+
+Beta AG has two candidates on the reference side. The next steps choose between them.
+
+**Rename the `.x` and `.y` columns** right away, as above, so that the column names you pass to later functions
+are easy to read and check.
+
+# Step 4: harmonise city names
+
+```{r cities}
+m <- harmonize_cities(m, "ip_city", "ref_city", "DE")
+m[, c("ip_id", "ref_id", "ip_city_harmonized", "ref_city_harmonized")]
+```
+
+Without this step, `clean()` compares cities as written, and München against Munich counts as different cities,
+which makes the pair look contradictory later. `harmonize_cities()` works one country at a time.
+
+# Step 5: compare the details of each pair
+
+```{r clean}
+cl <- clean(m, "ip_id", "ref_id", "ip_name", "ref_name", "lf_a", "lf_b", "ip_zip", "ref_zip",
+            "ip_city_harmonized", "ref_city_harmonized", "ip_street", "ref_street",
+            orb_reg = "ip_nuts3", cc = "country_a")
+cl[, c("ip_id", "ref_id", "name_sim", "lf_sim", "city_sim", "street_sim", "reg_a", "reg_b", "reg_sim")]
+```
+
+Names, legal forms, cities and streets get a similarity between 0 and 1; a missing value gives 0. The region is the
+same (`reg_sim`) when both postal codes lead to the same NUTS 3 region, or the postal codes are identical.
+
+Points to watch:
+
+* **`orb_reg` must be a region column of side A.** It fills A's region when A's postal code gives none. Never pass
+  the other side's region: the pair would then be compared with itself and agree on region by construction. If
+  side A has no region column, pass a column of `NA`s.
+* **Region columns must hold codes only.** A value such as `UKF22 - Leicestershire CC and Rutland` never equals
+  `UKF22`, and the quality check then reports different regions. Strip the names first:
+  `sub(" - .*$", "", x)`.
+* **Postal codes give regions in the 27 EU countries only** (the `zips` table). For the United Kingdom and other
+  countries, regions agree only when the postal codes are identical.
+* **`p`** sets the prefix weight of the similarity: 0 (default) is the Jaro similarity, 0.1 the usual
+  Jaro-Winkler.
+
+# Step 6: rank the candidates
+
+```{r rank}
+rk <- rankmatch(cl)
+rk[, c("ip_id", "ref_id", "final_score")]
+```
+
+`final_score` is the weighted average of the similarities (all weights 1 by default). With Orbis data, a column
+`bvd_is_root` (BvD ID without a hyphen) ranks main entities first (`prefer_root = TRUE`). The score ranks the
+candidates of one entity; it does not measure how good a match is, because entities with fewer details get lower
+scores whatever the quality. The next step does that.
+
+# Step 7: label the quality of each pair
+
+Run the check on **all ranked pairs**, before you keep one match per entity: it needs the other candidates to tell
+a clear winner from a close call.
+
+```{r quality}
+q <- match_quality(rk, "ip_id", "ref_id", "ip_name", "ref_name",
+                   lf_a = "lf_a", lf_b = "lf_b", zip_a = "ip_zip", zip_b = "ref_zip",
+                   city_a = "ip_city_harmonized", city_b = "ref_city_harmonized",
+                   street_a = "ip_street", street_b = "ref_street",
+                   norm_a = ip_n, norm_b = ref_n, norm_key_a = "ip_id", norm_key_b = "ref_id",
+                   type_a = "psn_sector", type_side = "a", country_a = "country_a")
+q[, c("ip_id", "ref_id", "q_class", "q_reasons")]
+```
+
+The four classes describe the evidence behind a match, not whether it is correct:
+
+| Class | Label | Meaning |
+|---|---|---|
+| A | Details agree | at least one detail (legal form, region, city, street) agrees and none disagrees |
+| B | Strong name only | no details to compare, but the name is not weak and no other candidate came close |
+| C | Uncertain | nothing disagrees, but the match rests on a weak name alone (shared, short, person-like, 'trading as', not distinctive), or another candidate scored almost the same |
+| D | Details disagree | the names match, but the legal form, region or city differs |
+
+`q_reasons` says why, and every signal has its own column (`?match_quality`). A different street never counts
+against a pair: addresses change and are written in many ways.
+
+```{r summary}
+quality_summary(q)$classes
+```
+
+Settings to choose deliberately:
+
+* **`candidates_side`** (default `"a"`): several B candidates for one A entity make a pair uncertain; several A
+  entities for one B entity do not (the same applicant recorded twice).
+* **`type_side`**: which side decides whether an entity is a person. Use the IP side (`"a"`): a business register
+  is no evidence that an entity is a company.
+* **`reference`** (default `"b"`): the side whose names measure how distinctive a name is. Pass that side's full
+  `norma()` output.
+* **`sort`, `unique`**: the values you used in `nmatch()`.
+* **`first_names`**: a table from `build_first_names()`, to recognise persons in records without a type (see
+  below).
+
+## Persons without a type field
+
+Build a table of first names once, from a source with a separate first-name field, and keep it with your data:
+it is derived from personal data and is not part of the package.
+
+```{r firstnames, eval = FALSE}
+fn <- build_first_names(persons$first_name, persons$country,
+                        org_names = organisations$name, org_country = organisations$country)
+saveRDS(fn, "first_names.rds")
+q <- match_quality(..., first_names = fn, country_a = "country_a")
+```
+
+Pass `org_names`: without them, words such as MARK or ROSE count as first names everywhere.
+
+# Step 8: keep one match per entity, then review
+
+```{r best}
+q <- q[order(q$ip_id, -q$final_score, !(q$q_best %in% TRUE)), ]
+best <- q[!duplicated(q$ip_id), ]
+best[, c("ip_id", "ref_id", "final_score", "q_class")]
+```
+
+This keeps one reference entity per IP entity; one reference entity can still be the match of several IP
+entities. With `bvd_is_root`, sort by it first, as `rankmatch()` does.
+
+**Review a random sample per class** before you report results. The classes are risk levels; only a review tells
+you how often each class is wrong. Show each sampled match next to all its candidates, so that the reviewer can see
+whether another one would have been better.
+
+```{r review, eval = FALSE}
+set.seed(2026)
+smp <- do.call(rbind, lapply(split(best, best$q_class), function(d) d[sample.int(nrow(d), min(50, nrow(d))), ]))
+smp$correct <- NA     # 1 correct, 0 wrong, empty if unsure
+data.table::fwrite(smp, "review_sample.csv", bom = TRUE)   # bom = TRUE: Excel reads accents
+```
+
+Fifty matches per class estimate an error rate near 10% to about plus or minus 8 percentage points.
+
+# Large data
+
+* **Run steps 3 to 8 one country at a time**, in a loop that logs each country and goes on after an error
+  (`tryCatch()`).
+* **A reference table stored in parts** can be read part by part, keeping only the identifier and `norm_name`:
+  `match_quality()` reads nothing else from `norm_a` and `norm_b`. Combine the parts of a country before the check;
+  distinctiveness needs the whole country.
+* **Time:** `match_quality()` checks 200,000 pairs against a reference of 300,000 names in about 35 seconds, and
+  against 3 million names in about 2.5 minutes. Most of the time goes into the reference table.
+* **Free memory** between countries (`rm()`, `gc()`).
+* **Do not name a variable `log`**, `c` or `t`: when its assignment did not run, R finds the function of that name
+  and fails with "object of type 'special' is not subsettable".
+
+# If the reference is side A
+
+Some pipelines give the reference side as A, for example to use its region column in `clean()`. Then tell
+`match_quality()` where the IP side is:
+
+```{r swap, eval = FALSE}
+q <- match_quality(rk, "ref_id", "ip_id", "ref_name", "ip_name", ...,
+                   candidates_side = "b", type_side = "b", type_b = "psn_sector",
+                   country_b = "country_b", reference = "a")
+```
+
+# Checklist of common problems
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "replacement has 0 rows, data has N" in `match_quality()` | a column name passed to it does not exist in the pairs | compare your column names with `names(pairs)` |
+| many D pairs with "regions differ" | region values with names attached (`UKF22 - Leicestershire ...`) | strip the names before `clean()` |
+| many D pairs with "cities differ" in one country | cities not harmonised, or a language the city list lacks | run `harmonize_cities()` before `clean()`; look at the pairs |
+| almost every name "not distinctive" or none | `norm_b` is not the whole reference table of the country, or the wrong side | pass the complete `norma()` output of the reference side |
+| C pairs because one reference entity has several IP records | `candidates_side` points at the reference side | set it to the IP side |
+| many A pairs with "agreeing: region" but no postal code on side A | `orb_reg` holds side B's region | pass a region column of side A, or one of `NA`s |
+| accented names garbled after Excel | the file was saved as plain CSV | save as CSV UTF-8, or read with `encoding = "Latin-1"` |

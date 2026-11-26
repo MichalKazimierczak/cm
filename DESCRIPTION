@@ -1,7 +1,7 @@
 Package: CleanMatch
 Type: Package
 Title: CleanMatch
-Version: 1.4.0
+Version: 1.4.1
 Author: Michał Kazimierczak
 Maintainer: The package maintainer <michal.kazimierczak@euipo.europa.eu>
 Description: Normalises company names from different data sources (legal forms, 'trading as' phrases,
@@ -12,5 +12,6 @@ LazyData: true
 LazyDataCompression: xz
 RoxygenNote: 7.3.1
 Imports: data.table, plyr, stringdist, stringi, stringr, tidyr, utils
-Suggests: testthat (>= 3.0.0), tibble, withr
+Suggests: knitr, rmarkdown, testthat (>= 3.0.0), tibble, withr
+VignetteBuilder: knitr
 Config/testthat/edition: 3

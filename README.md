@@ -8,15 +8,24 @@ matches them, and scores the candidate matches with names, legal forms, cities, 
 From GitHub:
 
 ```r
-remotes::install_github("MichalKazimierczak/cm")
+remotes::install_github("MichalKazimierczak/cm", build_vignettes = TRUE)
 ```
 
-From a package file (`CleanMatch_1.0.0.tar.gz`, no compiler or Rtools needed, also on Windows):
+From a package file (for example `CleanMatch_1.4.1.tar.gz`; no compiler or Rtools needed, also on Windows):
 
 ```r
 install.packages(c("data.table", "plyr", "stringdist", "stringi", "stringr", "tidyr"))   # dependencies, once
-install.packages("CleanMatch_1.0.0.tar.gz", repos = NULL, type = "source")
-packageVersion("CleanMatch")   # 1.0.0
+install.packages("CleanMatch_1.4.1.tar.gz", repos = NULL, type = "source")
+packageVersion("CleanMatch")
+```
+
+## Getting started
+
+The workflow guide shows the whole pipeline on a small example, with the settings to choose and the common
+problems to avoid:
+
+```r
+vignette("CleanMatch", package = "CleanMatch")
 ```
 
 Names with accents, or in Greek or Cyrillic, need an R session that uses UTF-8 (the default in R 4.2 and
@@ -34,7 +43,7 @@ q <- match_quality(pairs, "id_a", "id_b", "name_a", "name_b",
                    norm_a = norma_output_a, norm_b = norma_output_b,      # optional: stored norma() results
                    norm_key_a = "id_a", norm_key_b = "id_b",
                    type_a = "applicant_type", type_b = "psn_sector")      # optional: entity type columns
-table(q$q_class)              # A confirmed, B plausible, C uncertain, D conflicting
+table(q$q_class)              # A details agree, B strong name only, C uncertain, D details disagree
 quality_summary(q)            # pairs per class and type, and the reasons
 ```
 

@@ -1,3 +1,13 @@
+# CleanMatch 1.4.1
+
+## Documentation
+
+* New workflow guide, `vignette("CleanMatch")`: the whole pipeline from `norma()` to `match_quality()` on a small
+  example, the settings to choose at each step, work with large data, and a checklist of common problems.
+* The quality classes have descriptive names: A details agree, B strong name only, C uncertain, D details disagree
+  (before: confirmed, plausible, uncertain, conflicting). The classes themselves are unchanged.
+* README: installation of the current version and a pointer to the guide.
+
 # CleanMatch 1.4.0
 
 ## Changes to `match_quality()`
